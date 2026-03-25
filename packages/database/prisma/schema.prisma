@@ -1,0 +1,291 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum Role {
+  CANDIDAT
+  RECRUTEUR
+  ADMIN
+}
+
+enum ApplicationStatus {
+  RECEIVED
+  IN_PROGRESS
+  INTERVIEW
+  HIRED
+  REJECTED
+}
+
+enum SessionStatus {
+  SCHEDULED
+  IN_PROGRESS
+  PAUSED
+  COMPLETED
+  CANCELLED
+}
+
+// Utilisateurs
+model User {
+  id           String    @id @default(uuid())
+  email        String    @unique
+  passwordHash String    @map("password_hash")
+  role         Role      @default(CANDIDAT)
+  isVerified   Boolean   @default(false) @map("is_verified")
+  createdAt    DateTime  @default(now()) @map("created_at")
+  lastLogin    DateTime? @map("last_login")
+
+  candidateProfile CandidateProfile?
+  recruiterProfile RecruiterProfile?
+  subscriptions    Subscription[]
+  auditLogs        AuditLog[]
+
+  @@map("users")
+}
+
+model CandidateProfile {
+  id              String   @id @default(uuid())
+  user            User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  userId          String   @unique @map("user_id")
+  firstName       String   @map("first_name")
+  lastName        String   @map("last_name")
+  photoUrl        String?  @map("photo_url")
+  sector          String?
+  targetPositions String[] @map("target_positions")
+  cvUrl           String?  @map("cv_url")
+  cvParsedData    Json?    @map("cv_parsed_data")
+
+  applications Application[]
+  sessions     InterviewSession[]
+  userBadges   UserBadge[]
+
+  @@map("candidate_profiles")
+}
+
+model RecruiterProfile {
+  id          String  @id @default(uuid())
+  user        User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+  userId      String  @unique @map("user_id")
+  firstName   String  @map("first_name")
+  lastName    String  @map("last_name")
+  companyName String  @map("company_name")
+  logoUrl     String? @map("logo_url")
+  sector      String?
+  planType    String? @map("plan_type")
+
+  jobOffers JobOffer[]
+  sessions  InterviewSession[]
+  scenarios Scenario[]
+
+  @@map("recruiter_profiles")
+}
+
+// Offres et candidatures
+model JobOffer {
+  id             String           @id @default(uuid())
+  recruiter      RecruiterProfile @relation(fields: [recruiterId], references: [id], onDelete: Cascade)
+  recruiterId    String           @map("recruiter_id")
+  title          String
+  description    String
+  sector         String
+  level          String
+  contractType   String           @map("contract_type")
+  location       String
+  skillsRequired Json             @map("skills_required") // array of strings
+  isActive       Boolean          @default(true) @map("is_active")
+  expiresAt      DateTime         @map("expires_at")
+  createdAt      DateTime         @default(now()) @map("created_at")
+
+  applications Application[]
+  scenarios    Scenario[]
+
+  @@map("job_offers")
+}
+
+model Application {
+  id                     String            @id @default(uuid())
+  candidate              CandidateProfile  @relation(fields: [candidateId], references: [id], onDelete: Cascade)
+  candidateId            String            @map("candidate_id")
+  job                    JobOffer          @relation(fields: [jobId], references: [id], onDelete: Cascade)
+  jobId                  String            @map("job_id")
+  status                 ApplicationStatus @default(RECEIVED)
+  coverLetter            String?           @map("cover_letter")
+  aiScore                Float?            @map("ai_score")
+  aiSummary              String?           @map("ai_summary")
+  consentInterviewReport Boolean           @default(false) @map("consent_interview_report")
+  appliedAt              DateTime          @default(now()) @map("applied_at")
+
+  pipelineStages PipelineStage[]
+
+  @@map("applications")
+}
+
+model PipelineStage {
+  id            String      @id @default(uuid())
+  application   Application @relation(fields: [applicationId], references: [id], onDelete: Cascade)
+  applicationId String      @map("application_id")
+  stage         String
+  changedBy     String      @map("changed_by") // user ID
+  changedAt     DateTime    @default(now()) @map("changed_at")
+  notes         String?
+
+  @@map("pipeline_stages")
+}
+
+// Entretiens
+model InterviewSession {
+  id          String            @id @default(uuid())
+  candidate   CandidateProfile  @relation(fields: [candidateId], references: [id], onDelete: Cascade)
+  candidateId String            @map("candidate_id")
+  recruiter   RecruiterProfile? @relation(fields: [recruiterId], references: [id], onDelete: SetNull)
+  recruiterId String?           @map("recruiter_id")
+  scenario    Scenario?         @relation(fields: [scenarioId], references: [id])
+  scenarioId  String?           @map("scenario_id")
+
+  type            String
+  sector          String
+  level           String
+  durationMinutes Int           @map("duration_minutes")
+  language        String
+  status          SessionStatus @default(SCHEDULED)
+  startedAt       DateTime?     @map("started_at")
+  endedAt         DateTime?     @map("ended_at")
+
+  questions InterviewQuestion[]
+  answers   InterviewAnswer[]
+  report    InterviewReport?
+
+  @@map("interview_sessions")
+}
+
+model InterviewQuestion {
+  id               String           @id @default(uuid())
+  session          InterviewSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  sessionId        String           @map("session_id")
+  questionText     String           @map("question_text")
+  orderIndex       Int              @map("order_index")
+  isFollowup       Boolean          @default(false) @map("is_followup")
+  parentQuestionId String?          @map("parent_question_id")
+
+  answers InterviewAnswer[]
+
+  @@map("interview_questions")
+}
+
+model InterviewAnswer {
+  id             String            @id @default(uuid())
+  session        InterviewSession  @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  sessionId      String            @map("session_id")
+  question       InterviewQuestion @relation(fields: [questionId], references: [id], onDelete: Cascade)
+  questionId     String            @map("question_id")
+  transcriptText String            @map("transcript_text")
+  audioUrl       String?           @map("audio_url")
+  scores         Json? // per dimension
+  feedback       Json? // summary/advice
+
+  @@map("interview_answers")
+}
+
+model InterviewReport {
+  id              String           @id @default(uuid())
+  session         InterviewSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  sessionId       String           @unique @map("session_id")
+  globalScore     Float            @map("global_score")
+  dimensionScores Json             @map("dimension_scores")
+  strengths       Json
+  improvements    Json
+  shareToken      String?          @unique @map("share_token")
+  shareExpiresAt  DateTime?        @map("share_expires_at")
+  createdAt       DateTime         @default(now()) @map("created_at")
+
+  @@map("interview_reports")
+}
+
+// Scénarios et bibliothèque
+model Scenario {
+  id          String           @id @default(uuid())
+  recruiter   RecruiterProfile @relation(fields: [recruiterId], references: [id], onDelete: Cascade)
+  recruiterId String           @map("recruiter_id")
+  title       String
+  description String?
+  job         JobOffer?        @relation(fields: [jobId], references: [id], onDelete: SetNull)
+  jobId       String?          @map("job_id")
+  questions   Json // Array of configured questions
+  isPublic    Boolean          @default(false) @map("is_public")
+  createdAt   DateTime         @default(now()) @map("created_at")
+
+  sessions InterviewSession[]
+
+  @@map("scenarios")
+}
+
+model QuestionLibrary {
+  id           String   @id @default(uuid())
+  category     String
+  sector       String
+  level        String
+  questionText String   @map("question_text")
+  tags         Json // Array of strings
+  createdBy    String?  @map("created_by") // Admin or User ID
+  createdAt    DateTime @default(now()) @map("created_at")
+
+  @@map("question_library")
+}
+
+// Gamification
+model Badge {
+  id             String @id @default(uuid())
+  name           String
+  description    String
+  iconUrl        String @map("icon_url")
+  conditionType  String @map("condition_type")
+  conditionValue String @map("condition_value")
+
+  userBadges UserBadge[]
+
+  @@map("badges")
+}
+
+model UserBadge {
+  id          String           @id @default(uuid())
+  candidate   CandidateProfile @relation(fields: [candidateId], references: [id], onDelete: Cascade)
+  candidateId String           @map("candidate_id")
+  badge       Badge            @relation(fields: [badgeId], references: [id], onDelete: Cascade)
+  badgeId     String           @map("badge_id")
+  earnedAt    DateTime         @default(now()) @map("earned_at")
+
+  @@map("user_badges")
+}
+
+// Facturation
+model Subscription {
+  id                   String   @id @default(uuid())
+  user                 User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  userId               String   @map("user_id")
+  plan                 String
+  status               String
+  currentPeriodStart   DateTime @map("current_period_start")
+  currentPeriodEnd     DateTime @map("current_period_end")
+  stripeSubscriptionId String?  @unique @map("stripe_subscription_id")
+
+  @@map("subscriptions")
+}
+
+// Audit
+model AuditLog {
+  id           String   @id @default(uuid())
+  user         User?    @relation(fields: [userId], references: [id], onDelete: SetNull)
+  userId       String?  @map("user_id")
+  action       String
+  resourceType String   @map("resource_type")
+  resourceId   String   @map("resource_id")
+  oldValue     Json?    @map("old_value")
+  newValue     Json?    @map("new_value")
+  createdAt    DateTime @default(now()) @map("created_at")
+
+  @@map("audit_logs")
+}
