@@ -1,159 +1,80 @@
-# Turborepo starter
+# RecrutAI
 
-This Turborepo starter is maintained by the Turborepo core team.
+A recruitment platform prototype: recruiters publish job offers and follow candidates through a hiring pipeline, and candidates apply, track their applications and take AI-assisted interviews.
 
-## Using this example
+The project is a **TypeScript monorepo** (Turborepo + pnpm) with a Next.js front end and five Express microservices that share one Prisma data model.
 
-Run the following command:
+> **Status: prototype.** The architecture, data model, pages and service APIs are in place. The AI parts are simulated for now: the job-matching score is a placeholder and the interview assistant asks follow-up questions from a keyword-based question bank. Connecting them to an LLM is the next step.
 
-```sh
-npx create-turbo@latest
+## Architecture
+
+```
+apps/
+├── web/                 Next.js 16 front end (candidate, recruiter, admin spaces)
+├── auth-service/        :3001  register, login, refresh tokens (JWT, bcrypt)
+├── user-service/        :3002  profiles, CV upload
+├── jobs-service/        :3003  job offers, applications, pipeline stages, matching
+├── interview-service/   :3004  real-time interview sessions (Socket.IO, RabbitMQ)
+└── admin-service/       :3005  platform metrics, audit log
+
+packages/
+├── database/            Prisma schema (PostgreSQL) and client
+├── shared-types/        Types shared across services
+├── shared-validators/   Zod schemas shared by the front end and the services
+├── ui/                  Shared React components
+├── eslint-config/
+└── typescript-config/
 ```
 
-## What's inside?
+**Infrastructure** (`docker-compose.yml`): PostgreSQL 15, MongoDB 6, Redis 7 (match-score cache), RabbitMQ 3.
 
-This Turborepo includes the following packages/apps:
+## Features
 
-### Apps and Packages
+**Candidates**
+- Register, verify email, log in
+- Browse job offers and apply
+- Track applications and progress
+- Take an interview session and read the interview report
 
-- `docs`: a [Next.js](https://nextjs.org/) app
-- `web`: another [Next.js](https://nextjs.org/) app
-- `@repo/ui`: a stub React component library shared by both `web` and `docs` applications
-- `@repo/eslint-config`: `eslint` configurations (includes `eslint-config-next` and `eslint-config-prettier`)
-- `@repo/typescript-config`: `tsconfig.json`s used throughout the monorepo
+**Recruiters**
+- Create and edit job offers
+- Kanban hiring pipeline with drag and drop (dnd-kit), stage changes per application
+- Interview scenarios
 
-Each package/app is 100% [TypeScript](https://www.typescriptlang.org/).
+**Admins**
+- Dashboard with platform metrics and an audit log
 
-### Utilities
+## Data model
 
-This Turborepo has some additional tools already setup for you:
+16 Prisma models, including `User`, `CandidateProfile`, `RecruiterProfile`, `JobOffer`, `Application`, `PipelineStage`, `InterviewSession`, `InterviewQuestion`, `InterviewAnswer`, `InterviewReport`, `Scenario`, `QuestionLibrary`, `Badge`, `Subscription` and `AuditLog`, with role, application-status and session-status enums.
 
-- [TypeScript](https://www.typescriptlang.org/) for static type checking
-- [ESLint](https://eslint.org/) for code linting
-- [Prettier](https://prettier.io) for code formatting
+## Tech stack
 
-### Build
+- **Front end:** Next.js 16, React 19, TypeScript, Tailwind CSS, Zustand, React Hook Form + Zod, Recharts, Framer Motion
+- **Services:** Node.js, Express, JWT, Passport, Socket.IO, amqplib
+- **Data:** PostgreSQL with Prisma, Redis, MongoDB, RabbitMQ
+- **Tooling:** Turborepo, pnpm workspaces, ESLint, Prettier
+- **Testing setup:** Jest, Playwright (configured for an `e2e/` folder), and a k6 load-test script (50 concurrent users, p95 under 500 ms target)
 
-To build all apps and packages, run the following command:
+## Getting started
 
-With [global `turbo`](https://turborepo.dev/docs/getting-started/installation#global-installation) installed (recommended):
+Requirements: Node.js 18+, pnpm 9, Docker.
 
-```sh
-cd my-turborepo
-turbo build
+```bash
+pnpm install
+docker compose up -d              # PostgreSQL, MongoDB, Redis, RabbitMQ
+pnpm --filter @recrutai/database db:generate
+pnpm --filter @recrutai/database db:push   # create the tables in PostgreSQL
+pnpm dev                          # starts the web app and all services with Turborepo
 ```
 
-Without global `turbo`, use your package manager:
+## Roadmap
 
-```sh
-cd my-turborepo
-npx turbo build
-yarn dlx turbo build
-pnpm exec turbo build
-```
+- Replace the placeholder matching score with an LLM-based comparison of CV and job requirements
+- Generate interview questions and reports with an LLM instead of the keyword bank
+- Write the Jest unit tests and Playwright end-to-end tests the project is already configured for
+- Run the k6 load test in CI
 
-You can build a specific package by using a [filter](https://turborepo.dev/docs/crafting-your-repository/running-tasks#using-filters):
+## Author
 
-With [global `turbo`](https://turborepo.dev/docs/getting-started/installation#global-installation) installed:
-
-```sh
-turbo build --filter=docs
-```
-
-Without global `turbo`:
-
-```sh
-npx turbo build --filter=docs
-yarn exec turbo build --filter=docs
-pnpm exec turbo build --filter=docs
-```
-
-### Develop
-
-To develop all apps and packages, run the following command:
-
-With [global `turbo`](https://turborepo.dev/docs/getting-started/installation#global-installation) installed (recommended):
-
-```sh
-cd my-turborepo
-turbo dev
-```
-
-Without global `turbo`, use your package manager:
-
-```sh
-cd my-turborepo
-npx turbo dev
-yarn exec turbo dev
-pnpm exec turbo dev
-```
-
-You can develop a specific package by using a [filter](https://turborepo.dev/docs/crafting-your-repository/running-tasks#using-filters):
-
-With [global `turbo`](https://turborepo.dev/docs/getting-started/installation#global-installation) installed:
-
-```sh
-turbo dev --filter=web
-```
-
-Without global `turbo`:
-
-```sh
-npx turbo dev --filter=web
-yarn exec turbo dev --filter=web
-pnpm exec turbo dev --filter=web
-```
-
-### Remote Caching
-
-> [!TIP]
-> Vercel Remote Cache is free for all plans. Get started today at [vercel.com](https://vercel.com/signup?utm_source=remote-cache-sdk&utm_campaign=free_remote_cache).
-
-Turborepo can use a technique known as [Remote Caching](https://turborepo.dev/docs/core-concepts/remote-caching) to share cache artifacts across machines, enabling you to share build caches with your team and CI/CD pipelines.
-
-By default, Turborepo will cache locally. To enable Remote Caching you will need an account with Vercel. If you don't have an account you can [create one](https://vercel.com/signup?utm_source=turborepo-examples), then enter the following commands:
-
-With [global `turbo`](https://turborepo.dev/docs/getting-started/installation#global-installation) installed (recommended):
-
-```sh
-cd my-turborepo
-turbo login
-```
-
-Without global `turbo`, use your package manager:
-
-```sh
-cd my-turborepo
-npx turbo login
-yarn exec turbo login
-pnpm exec turbo login
-```
-
-This will authenticate the Turborepo CLI with your [Vercel account](https://vercel.com/docs/concepts/personal-accounts/overview).
-
-Next, you can link your Turborepo to your Remote Cache by running the following command from the root of your Turborepo:
-
-With [global `turbo`](https://turborepo.dev/docs/getting-started/installation#global-installation) installed:
-
-```sh
-turbo link
-```
-
-Without global `turbo`:
-
-```sh
-npx turbo link
-yarn exec turbo link
-pnpm exec turbo link
-```
-
-## Useful Links
-
-Learn more about the power of Turborepo:
-
-- [Tasks](https://turborepo.dev/docs/crafting-your-repository/running-tasks)
-- [Caching](https://turborepo.dev/docs/crafting-your-repository/caching)
-- [Remote Caching](https://turborepo.dev/docs/core-concepts/remote-caching)
-- [Filtering](https://turborepo.dev/docs/crafting-your-repository/running-tasks#using-filters)
-- [Configuration Options](https://turborepo.dev/docs/reference/configuration)
-- [CLI Usage](https://turborepo.dev/docs/reference/command-line-reference)
+Lamiae El Jabri · [Portfolio](https://lamiae-eljabri.vercel.app) · [LinkedIn](https://www.linkedin.com/in/lamiae-eljabri) · [GitHub](https://github.com/lamii21)
